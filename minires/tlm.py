@@ -1,20 +1,24 @@
-"""The adjoint of `minires.ResSim.time_stepper`, derived by hand.
+"""The tangent linear model (TLM) of `minires.ResSim.time_stepper`, and its adjoint, by hand.
 
-I.e. the transpose of the Jacobian of one time step,
-$ (s^n, p^n) ↦ (s^{n+1}, p^{n+1}) $, with respect to the *state* -- and to the
-parameters: $ \\log K $, and the BHP controls of the step -- applied to a
-sensitivity (`adj_step`), rather than formed (it is dense, through $A^{-1}$).
-Chained backwards along a trajectory (`adjoint`), it yields the gradient of an
-objective with respect to the initial state, `S0` and `P0` of
-`minires.ResSim.sim`, to $ \\log K $, and to the BHP *schedule*,
-`minires.wells.Wells.bhp`, at the cost of about one more simulation --
-whatever the number of parameters.
+I.e. the Jacobian of one time step, $ (s^n, p^n) ↦ (s^{n+1}, p^{n+1}) $, with
+respect to the *state* -- and to the parameters: $ \\log K $, and the BHP
+controls of the step -- applied to a perturbation (`tlm_step`) or transposed
+onto a sensitivity (`adj_step`), rather than formed (it is dense, through
+$A^{-1}$). Chained along a trajectory, the former (`tlm`) yields the
+perturbation of every state, i.e. a Jacobian-vector product, at the cost of
+a few simulations -- whatever the number of outputs. The latter, chained
+backwards (`adjoint`), yields the gradient of an objective with respect to the
+initial state, `S0` and `P0` of `minires.ResSim.sim`, to $ \\log K $, and to
+the BHP *schedule*, `minires.wells.Wells.bhp`, at a like cost -- whatever the
+number of parameters. Together they apply a Gauss-Newton Hessian to a vector
+without forming a Jacobian.
 
 `linearize` recomputes one forward step -- from the state it is given, so the
 trajectory that `sim` returns is all the record it needs (checkpointing) -- and
-returns a `Tape` of the intermediates, about which `adj_step` transposes. The
-following checks the gradient of a final-time quantity -- the water saturation
-at the producer, $ J = S_N[i_\\mathrm{prd}] $ -- against a finite difference:
+returns a `Tape` of the intermediates, which `tlm_step` propagates a
+perturbation through, and about which `adj_step` transposes. The following
+checks the gradient of a final-time quantity -- the water saturation at the
+producer, $ J = S_N[i_\\mathrm{prd}] $ -- against a finite difference:
 
 >>> from minires import ResSim
 >>> model = ResSim(Lx=1, Ly=1, Nx=8, Ny=8, ct=.1, cached_precond=False, wells=[
@@ -49,12 +53,18 @@ Its directional derivative along a random $ (δS_0, δP_0, δ\\log K) $ ...
 >>> bool(abs(fd - directional) < 1e-6 * abs(directional))
 True
 
+... and what the tangent model propagates to that quantity, to round-off:
+
+>>> dSS, dPP = tlm(model, dt, SS, PP, dS0, dP0, dlogK)
+>>> bool(abs(dSS[-1, prd] - directional) < 1e-10 * abs(directional))
+True
+
 (`cached_precond=False` merely spares the finite difference the noise of the
 iterative solver's tolerance, $10^{-10}$, which `eps` would amplify a
 million-fold; the adjoint itself does not care.)
 
-The same check, on several configurations (incompressible, compressible,
-BHP-controlled, 1D, inactive cells), is `tests/test_tlm.py`. See
+The same checks, on several configurations (incompressible, compressible,
+BHP-controlled, 1D, inactive cells), are `tests/test_tlm.py`. See
 `examples.water_cut_gradient` for the gradient of one producer's water cut with
 respect to the $ \\log K $ field and to the producers' BHP schedule, and
 `examples.history_match_gradient` for that of a production-history misfit, put
@@ -120,14 +130,15 @@ upwind cell) and `st` the storage rate (0 if incompressible). This recasts the
 operators whose transposes are just `.T` -- so that the *tangent* of the step
 is a straight line of statements of three kinds, each linear in the
 perturbations: `y = M @ x` (a sparse `M` on the tape), `y = a * x` (a vector
-`a`), and `y = tape.solve(x)`, the pressure solve. `adj_step` is that tangent
-in *reverse* order, each statement transposed -- `x̄ += M.T @ ȳ`, `x̄ += a * ȳ`
--- with the solve its own transpose, $ A $ being symmetric (that is what makes
-the TPFA system SPD, ref `minires.ResSim.cached_precond`), so `Tape.solve`
-serves as it is. Each line's comment names the tangent statement it
-transposes. (The tangent model itself, and the dot-product test binding the
-two to round-off, are in the git history, should a statement need
-re-deriving.)
+`a`), and `y = tape.solve(x)`, the pressure solve. `tlm_step` is those
+statements; `adj_step` is the same in *reverse* order, each statement
+transposed -- `x̄ += M.T @ ȳ`, `x̄ += a * ȳ` -- with the solve its own
+transpose, $ A $ being symmetric (that is what makes the TPFA system SPD, ref
+`minires.ResSim.cached_precond`), so `Tape.solve` serves both directions as it
+is. Each line's comment names the tangent statement it transposes, and the
+dot-product test of `tests/test_tlm.py`,
+$ ⟨ \\mathbf{M} δx, \\bar{y} ⟩ = ⟨ δx, \\mathbf{M}^T \\bar{y} ⟩ $, binds the
+two to round-off.
 
 ## What is (and is not) differentiated
 
@@ -171,7 +182,7 @@ re-deriving.)
   integer) the forward map has a kink, and a finite difference across it
   will disagree.
 - Only the **explicit** transport scheme (`saturation_step_upwind`, the
-  default). The implicit one has no adjoint here (ref the "How to solve"
+  default). The implicit one has no TLM or adjoint here (ref the "How to solve"
   section of the docs for why it is not used).
 
 .. warning:: `linearize` mutates the model, as a forward step does.
@@ -214,6 +225,7 @@ def adjoint(
     PP: np.ndarray,
     dJ_dSS: np.ndarray,
     dJ_dPP: np.ndarray | None = None,
+    tapes: list | None = None,
 ) -> Gradient:
     """The gradient of $ J(S, P) $ wrt. `S0`, `P0`, $ \\log K $ and the BHP controls, by the adjoint sweep.
 
@@ -226,6 +238,15 @@ def adjoint(
     The cost is about that of a `sim` (one forward step and one factorization
     per step, ref `linearize`), independently of the number of parameters --
     which is the point of an adjoint.
+
+    `tapes`, the `linearize` of every step,
+    `[linearize(model, dt, SS[k], PP[k], k) for k in range(len(SS) - 1)]`,
+    spare the re-linearization, for several sweeps about one trajectory: some
+    30-45% of a sweep. They are paid for in memory. A `Tape` holds, besides
+    its factorization, the saturation of every transport sub-step
+    (`Tape.Ssub`), which dominates, and grows with the grid, the number of
+    steps and that of sub-steps: 13 MB for 20 steps of a heterogeneous
+    waterflood on a 32² grid, 202 MB on a 64² one.
     """
     nSteps = len(SS) - 1
     aS = np.array(dJ_dSS[-1], float)
@@ -233,13 +254,51 @@ def adjoint(
     alogK = np.zeros(model.K.shape)
     abhp = np.zeros((model.nComp, nSteps))
     for k in reversed(range(nSteps)):
-        tape = linearize(model, dt, SS[k], PP[k], k)
+        tape = linearize(model, dt, SS[k], PP[k], k) if tapes is None else tapes[k]
         aS, aP, aK, abhp[:, k] = adj_step(tape, aS, aP)
         alogK += aK
         aS += dJ_dSS[k]
         if dJ_dPP is not None:
             aP += dJ_dPP[k]
     return Gradient(aS, aP, alogK, abhp)
+
+
+def tlm(
+    model: ResSim,
+    dt: float,
+    SS: np.ndarray,
+    PP: np.ndarray,
+    dS0: np.ndarray,
+    dP0: np.ndarray | None = None,
+    dlogK: np.ndarray | None = None,
+    dbhp: np.ndarray | None = None,
+    tapes: list | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Propagate `(dS0, dP0, dlogK, dbhp)` along the trajectory `(SS, PP)` of `sim(dt, ...)`.
+
+    Returns `(dSS, dPP)`, shaped like `SS`, `PP`: the perturbed trajectory to
+    first order,
+    $ x(S_0 + ε δS_0, P_0 + ε δP_0, K e^{ε δ\\log K}, p_\\mathrm{bh} + ε δp_\\mathrm{bh})
+    = x + ε δx + O(ε^2) $. `dlogK` is shaped like `K`, and `dbhp` like
+    `Gradient.bhp`, `(nComp, nSteps)` (only the entries of the BHP-controlled
+    completions matter); these and `dP0` default to `0` (the last is
+    inconsequential anyway unless `ct > 0` or a well is BHP-controlled).
+
+    The transpose of `adjoint`: for any seeds `(dJ_dSS, dJ_dPP)`, their inner
+    product with `(dSS, dPP)` is that of the `Gradient` with the perturbations.
+    The cost and `tapes` (and what they take in memory) are as for `adjoint`.
+    """
+    nSteps = len(SS) - 1
+    dSS = np.zeros((nSteps + 1, model.Nxy))
+    dPP = np.zeros((nSteps + 1, model.Nxy))
+    dSS[0] = dS0
+    if dP0 is not None:
+        dPP[0] = dP0
+    for k in range(nSteps):
+        tape = linearize(model, dt, SS[k], PP[k], k) if tapes is None else tapes[k]
+        dbhp_k = None if dbhp is None else np.asarray(dbhp)[:, k]
+        dSS[k + 1], dPP[k + 1] = tlm_step(tape, dSS[k], dPP[k], dlogK, dbhp_k)
+    return dSS, dPP
 
 
 
@@ -293,9 +352,9 @@ def face_operators(model: ResSim) -> tuple:
 class Tape(AlignedRepr):
     """The linearization of one step of `minires.ResSim.time_stepper`.
 
-    Produced by `linearize`, consumed by `adj_step`. Holds the state it was
-    taken about, the step's result, and the coefficients -- sparse matrices
-    and vectors -- of the linear statements of the step's tangent, evaluated
+    Produced by `linearize`, consumed by `tlm_step` and `adj_step`. Holds the
+    state it was taken about, the step's result, and the coefficients -- sparse
+    matrices and vectors -- of the linear statements of `tlm_step`, evaluated
     at that state.
     """
 
@@ -386,7 +445,8 @@ def linearize(
     linearization are evaluated at that state.
 
     The cost is about that of a forward step plus a factorization of the
-    pressure matrix (held in `Tape.solve`, for the adjoint solve).
+    pressure matrix (held in `Tape.solve`, for both the tangent and the
+    adjoint solves).
 
     .. warning:: This mutates the model, exactly as a step of `sim` does.
 
@@ -480,12 +540,63 @@ def linearize(
     )  # fmt: skip
 
 
+def tlm_step(
+    tape: Tape,
+    dS: np.ndarray,
+    dP: np.ndarray,
+    dlogK: np.ndarray | None = None,
+    dbhp: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Propagate the perturbation `(dS, dP, dlogK, dbhp)` through the step of `tape`.
+
+    Returns `(dS1, dP1)`. `dlogK` is shaped like `K`, and `dbhp` is `(nComp,)`,
+    the perturbation of this step's BHP controls (the entries of the
+    rate-controlled completions are ignored); `None` is `0`. Each statement is
+    linear in the perturbations, with coefficients from the tape; `adj_step`
+    is its reverse, statement by statement.
+
+    Does not modify `dS`, `dP`.
+    """
+    t = tape
+    fluid = t.model.fluid
+    dlogK = np.zeros(2 * len(dS)) if dlogK is None else np.asarray(dlogK).reshape(-1)
+    dp_bh_b = 0 * t.p_bh_b if dbhp is None else np.asarray(dbhp, float)[t.is_bhp]
+    # fmt: off
+    # Pressure equation
+    dMt      = t.dMt_dS * dS                                # cell mobilities λ_t
+    dT       = t.dT_dMt @ dMt + t.dT_dlogK @ dlogK          # transmissibilities
+    dWI_lam  = t.WI_b * (t.Gb @ dMt)                        # BHP well model: WI λ_t
+    dw       = t.Gb.T @ dWI_lam                             #   its diagonal ...
+    dr       = t.Gb.T @ (t.p_bh_b * dWI_lam                 #   ... and right-hand side
+                         + t.WI_lam_b * dp_bh_b)
+    dAP      = t.Grad.T @ (t.gradP * dT) + dw * t.P1        # (δA) p¹
+    dq       = t.accum * dP + dr                            # δq
+    dP1      = t.solve(dq - dAP)                            # δp¹ = A⁻¹ (δq - δA p¹)
+    dV       = t.T * (t.Grad @ dP1) + t.gradP * dT          # fluxes, δ(T ⊙ ∇p¹)
+    dQ       = dr - dw * t.P1 - t.bhp_diag * dP1            # BHP wells' realized rates
+
+    # Transport equation
+    fp       = t.Q.clip(max=0)                              # production
+    dfi      = dQ * (t.Q > 0)                               # injection
+    dfp      = dQ * (t.Q < 0)
+    dst      = (dQ - t.Grad.T @ dV) if t.model.ct > 0 else 0*dQ   # storage rate
+    dVm      = dV * (t.V != 0)                              # d(V⁺), d(V⁻) of `upwind_diff`
+    for Sj in t.Ssub:
+        fw   = fluid.fractional_flow(Sj)
+        dfw  = fluid.dfractional_flow(Sj) * dS
+        dF   = dVm * (t.Up @ fw) + t.V * (t.Up @ dfw)       # water flux, δ(v ⊙ Up f)
+        drhs = -t.Grad.T @ dF + dfp*fw + fp*dfw + dfi - dS*t.st - Sj*dst
+        dS   = dS + t.dtx * drhs
+    # fmt: on
+    return dS, dP1
+
+
 def adj_step(
     tape: Tape, aS1: np.ndarray, aP1: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Propagate the sensitivity `(aS1, aP1)` back through the step of `tape`.
 
-    The transpose of the step's tangent: given $ ∂J/∂s^{n+1} $ and
+    The transpose of `tlm_step`: given $ ∂J/∂s^{n+1} $ and
     $ ∂J/∂p^{n+1} $, returns `(aS, aP, alogK, abhp)`
     $ = (∂J/∂s^n, ∂J/∂p^n, ∂J/∂\\log K, ∂J/∂p_\\mathrm{bh}) $ -- the third
     shaped like `K` and being this step's *contribution* (to be summed over

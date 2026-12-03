@@ -18,6 +18,20 @@ are tagged (no pre-release tags): an unreleased snapshot is pinned by commit has
 
 ## [Unreleased]
 
+### Added
+
+- **The tangent linear model**, `tlm.tlm_step` and, along a trajectory,
+  `tlm.tlm`: a perturbation of `(S0, P0, log K, bhp)` propagated to every state
+  of the trajectory, i.e. a Jacobian-vector product, at the cost of a few
+  simulations. It is what `adj_step` was transposed from (and was removed
+  before 0.3.0 as unneeded); with the adjoint it applies a Gauss-Newton Hessian
+  to a vector without forming a Jacobian. Bound to the adjoint by a dot-product
+  test, to round-off, and checked against finite differences.
+- The `tapes` argument of `tlm.tlm` and `tlm.adjoint`: the `linearize` of
+  every step of a trajectory, made once for several sweeps along it. It saves
+  some 30-45% of a sweep, at a memory cost that grows with the grid, the steps
+  and the transport sub-steps (ref `tlm.adjoint`).
+
 ## [0.3.2] -- 2026-09-15
 
 `minires.__version__`.
