@@ -13,8 +13,8 @@ authors:
     email: patrick.n.raanes@gmail.com
     affiliation: NORCE Norwegian Research Centre
     orcid: "https://orcid.org/0000-0001-5073-6786"
-version: 0.3.2
-date-released: "2026-09-15"
+version: 0.3.3
+date-released: "2026-12-03"
 license: MIT
 repository-code: "https://github.com/patnr/MiniRes"
 url: "https://patnr.github.io/MiniRes/minires.html"

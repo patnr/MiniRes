@@ -1,6 +1,6 @@
 [project]
 name = "minires"
-version = "0.3.2"
+version = "0.3.3"
 description = "Lean petroleum reservoir simulator using TPFA."
 authors = [{name = "patnr", email = "patrick.n.raanes@gmail.com"}]
 license = "MIT"
