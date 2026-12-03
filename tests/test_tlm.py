@@ -1,8 +1,11 @@
-"""Tests of the adjoint, `minires.tlm`.
+"""Tests of the tangent linear model and its adjoint, `minires.tlm`.
 
-It is hand-derived, so the test that matters is the gradient it returns, of an
-objective of the whole trajectory, against a finite difference of that
-objective -- in a random direction of `(S0, P0, log K, bhp)`, on
+Both are hand-derived, so the tests that matter are (i) the TLM against a
+finite difference of the forward model, and (ii) the adjoint against the TLM
+by the dot-product test, $ ⟨ M δx, ȳ ⟩ = ⟨ δx, M^T ȳ ⟩ $, which holds to
+round-off; (iii) then closes the loop, checking `adjoint`'s gradient of an
+objective of the whole trajectory against a finite difference of that
+objective. All in a random direction of `(S0, P0, log K, bhp)`, on
 configurations that exercise each term: heterogeneous `K` (the harmonic
 averaging), irreducible saturations and a viscosity contrast (the mobilities),
 compressibility (the accumulation and storage terms, through which `P0`
@@ -21,17 +24,14 @@ objectives as `1/eps`, and this is about where they balance); the tolerance
 below is a hundred times that. The models solve their
 pressure directly (`cached_precond=False`) so that the iterative solver's
 tolerance (`1e-10`, amplified a million-fold by `eps`) does not enter the
-comparison -- the adjoint itself is indifferent (it factorizes its own system).
-
-(The tangent linear model that `adj_step` was transposed from, and the
-dot-product test that bound the two to round-off, are in the git history.)
+comparison -- the TLM itself is indifferent (it factorizes its own system).
 """
 
 import numpy as np
 import pytest
 
 from minires import ResSim
-from minires.tlm import adj_step, adjoint, face_operators, linearize
+from minires.tlm import adj_step, adjoint, face_operators, linearize, tlm, tlm_step
 
 n = 12
 dt = .0337  # not a round number, lest `dt * 1/CFL` land on an integer
@@ -124,6 +124,50 @@ def perturbed_sim(model, S0, P0, dS0, dP0, dlogK, dbhp, eps):
 
 
 @pytest.mark.parametrize("name", configs)
+def test_tlm_against_finite_difference(name):
+    """`tlm`'s perturbation of the whole trajectory, in a random direction of
+    `(S0, P0, log K, bhp)`."""
+    model, S0, P0, dS0, dP0, dlogK, dbhp = make_case(name)
+    SS, PP = model.sim(dt, nSteps, S0, P0, pbar=False)
+    dSS, dPP = tlm(model, dt, SS, PP, dS0, dP0, dlogK, dbhp)
+
+    SSp, PPp = perturbed_sim(model, S0, P0, dS0, dP0, dlogK, dbhp, +eps)
+    SSm, PPm = perturbed_sim(model, S0, P0, dS0, dP0, dlogK, dbhp, -eps)
+    fdS, fdP = (SSp - SSm) / (2*eps), (PPp - PPm) / (2*eps)
+
+    assert abs(dSS).max() > .1 and abs(dPP).max() > .1  # non-trivial
+    assert abs(fdS - dSS).max() < 1e-6 * abs(dSS).max()
+    assert abs(fdP - dPP).max() < 1e-6 * abs(dPP).max()
+
+
+@pytest.mark.parametrize("name", configs)
+def test_adjoint_dot_product(name):
+    """`adj_step` is the transpose of `tlm_step`, and `adjoint` of `tlm`, to round-off."""
+    model, S0, P0, dS0, dP0, dlogK, dbhp = make_case(name)
+    tape = linearize(model, dt, S0, P0, 0)
+    aS1, aP1 = rng.standard_normal((2, model.Nxy))
+    dS1, dP1 = tlm_step(tape, dS0, dP0, dlogK, dbhp[:, 0])
+    aS0, aP0, alogK, abhp = adj_step(tape, aS1, aP1)
+    lhs = dS1 @ aS1 + dP1 @ aP1
+    rhs = dS0 @ aS0 + dP0 @ aP0 + (dlogK * alogK).sum() + dbhp[:, 0] @ abhp
+    assert abs(lhs - rhs) < 1e-12 * abs(lhs)
+
+    # Along the trajectory, from one set of tapes for both sweeps
+    SS, PP = model.sim(dt, nSteps, S0, P0, pbar=False)
+    tapes = [linearize(model, dt, SS[k], PP[k], k) for k in range(nSteps)]
+    wS, wP = rng.standard_normal((2, *SS.shape))
+    dSS, dPP = tlm(model, dt, SS, PP, dS0, dP0, dlogK, dbhp, tapes)
+    grad = adjoint(model, dt, SS, PP, wS, wP, tapes)
+    lhs = (wS * dSS).sum() + (wP * dPP).sum()
+    rhs = (grad.S0 @ dS0 + grad.P0 @ dP0
+           + (grad.logK * dlogK).sum() + (grad.bhp * dbhp).sum())
+    assert abs(lhs - rhs) < 1e-11 * abs(lhs)
+    # ... which are the sweeps that linearize for themselves
+    assert np.array_equal(dSS, tlm(model, dt, SS, PP, dS0, dP0, dlogK, dbhp)[0])
+    assert np.array_equal(grad.logK, adjoint(model, dt, SS, PP, wS, wP).logK)
+
+
+@pytest.mark.parametrize("name", configs)
 def test_gradient_against_finite_difference(name):
     """`adjoint`'s gradient of a (random, linear) objective of the whole
     trajectory, in a random direction of `(S0, P0, log K, bhp)`."""
@@ -182,6 +226,19 @@ def test_face_operators_recast_the_assemblies():
     assert np.allclose(A_up @ fw, rhs, rtol=0, atol=1e-14)
 
 
+def test_tlm_step_is_linear_and_leaves_its_inputs():
+    model, S0, P0, dS0, dP0, dlogK, dbhp = make_case("bhp_compressible")
+    tape = linearize(model, dt, S0, P0, 0)
+    dS0_, dP0_ = dS0.copy(), dP0.copy()
+    a, b = 2.5, -1.5
+    dS1, dP1 = tlm_step(tape, dS0, dP0, dlogK, dbhp[:, 0])
+    dS2, dP2 = tlm_step(tape, dS0[::-1], dP0[::-1], -dlogK)
+    dS3, dP3 = tlm_step(tape, a*dS0 + b*dS0[::-1], a*dP0 + b*dP0[::-1],
+                        (a - b)*dlogK, a*dbhp[:, 0])
+    assert np.allclose(dS3, a*dS1 + b*dS2) and np.allclose(dP3, a*dP1 + b*dP2)
+    assert np.array_equal(dS0, dS0_) and np.array_equal(dP0, dP0_)
+
+
 def test_adj_step_is_linear_and_leaves_its_inputs():
     model, S0, P0, aS1, aP1, *_ = make_case("bhp_compressible")
     tape = linearize(model, dt, S0, P0, 0)
@@ -199,6 +256,8 @@ def test_incompressible_pressure_ignores_P0():
     """With `ct == 0` and rate control only, `P1` is a function of `S` alone."""
     model, S0, P0, aS1, aP1, *_ = make_case("incompressible")
     tape = linearize(model, dt, S0, P0, 0)
+    for x1, x2 in zip(tlm_step(tape, aS1, aP1), tlm_step(tape, aS1, 0 * aP1)):
+        assert np.array_equal(x1, x2)
     assert np.array_equal(adj_step(tape, aS1, aP1)[1], 0 * P0)
 
 
