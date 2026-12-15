@@ -67,12 +67,8 @@ def vectorize(*XYZ: np.ndarray) -> np.ndarray:
 
 def dist_euclid(X: np.ndarray) -> np.ndarray:
     """Pairwise distances between the rows of `X`, like `squareform(pdist(X))`."""
-    # cdist always returns float64; keep other dtypes on the NumPy path.
-    if X.dtype == np.float64:
-        return cdist(X, X)
-    diff = X[:, None, :] - X
-    d2 = np.sum(diff**2, axis=-1)
-    return np.sqrt(d2)
+    # Unlike the Gram formula, cdist keeps the diagonal exactly zero for the nugget.
+    return cdist(X, X)
 
 
 def funm_psd(C, fun, rk=None, rtol=1e-8, sym_square=True, **kwargs):
