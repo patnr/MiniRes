@@ -37,6 +37,7 @@ covariances, e.g. the symmetric square root.
 
 import numpy as np
 import scipy.linalg as sla
+from scipy.spatial.distance import cdist
 
 
 def variogram_gauss(xx: np.ndarray, r: float, n: float = 0, a: float = 1 / 3) -> np.ndarray:
@@ -66,9 +67,8 @@ def vectorize(*XYZ: np.ndarray) -> np.ndarray:
 
 def dist_euclid(X: np.ndarray) -> np.ndarray:
     """Pairwise distances between the rows of `X`, like `squareform(pdist(X))`."""
-    diff = X[:, None, :] - X
-    d2 = np.sum(diff**2, axis=-1)
-    return np.sqrt(d2)
+    # Unlike the Gram formula, cdist keeps the diagonal exactly zero for the nugget.
+    return cdist(X, X)
 
 
 def funm_psd(C, fun, rk=None, rtol=1e-8, sym_square=True, **kwargs):
