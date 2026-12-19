@@ -18,6 +18,11 @@ are tagged (no pre-release tags): an unreleased snapshot is pinned by commit has
 
 ## [Unreleased]
 
+### Fixed
+
+- Reject negative physical coordinates in grid lookups, including well-index
+  queries that could otherwise use NumPy's negative indexing to sample the opposite edge.
+
 ## [0.3.3] -- 2026-12-03
 
 The tangent linear model, `tlm.tlm`, is back; `tapes` share a linearization between sweeps.
