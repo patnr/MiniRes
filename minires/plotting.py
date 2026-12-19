@@ -118,7 +118,7 @@ class Plot2D:
 
         # Contourf does not plot (at all) the bad regions. "Fake it" by facecolor
         if has_out_of_range:
-            ax.set_facecolor(getattr(kwargs["cmap"], "_rgba_bad", "w"))
+            ax.set_facecolor(collections.cmap.get_bad())
 
         # Grid (reflecting the model grid)
         # NB: If not showing grid, then don't locate ticks on grid, because they're
