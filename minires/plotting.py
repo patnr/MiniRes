@@ -203,7 +203,7 @@ class Plot2D:
         # Add argmax marker
         if argmax:
             idx = Z.T.argmax()  # reverse above transpose
-            xy = self.ind2xy(idx)
+            xy = self.ind2xy(idx) * (Lx / self.Lx, Ly / self.Ly)
             for c, ms in zip(["b", "r", "y"], [10, 6, 3]):
                 ax.plot(*xy, "o", c=c, ms=ms, label="max", zorder=98)
 
