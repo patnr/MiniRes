@@ -20,8 +20,8 @@ are tagged (no pre-release tags): an unreleased snapshot is pinned by commit has
 
 ### Fixed
 
-- Reject negative physical coordinates in grid lookups, including well-index
-  queries that could otherwise use NumPy's negative indexing to sample the opposite edge.
+- `xy2sub` (hence `peaceman_WI` and `aquifer_WI`) rejects negative coordinates,
+  which used to index the opposite edge of the grid.
 
 ## [0.3.3] -- 2026-12-03
 
