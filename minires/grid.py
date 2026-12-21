@@ -128,13 +128,10 @@ class Grid2D:
         # Don't silence errors! Validation is useful in optimisation (e.g.)
         assert np.all(x <= self.Lx)
         assert np.all(y <= self.Ly)
-        # Set upper border values to slightly interior.
-        # NB: the nudge is *relative*, `Lx` being of whatever magnitude the
-        # units imply (ref `minires.ResSim.cdarcy`).
-        x = x.clip(max=self.Lx * (1 - 1e-12))
-        y = y.clip(max=self.Ly * (1 - 1e-12))
-        ix = np.floor(x / self.Lx * self.Nx).astype(int)
-        iy = np.floor(y / self.Ly * self.Ny).astype(int)
+        # Cap the indices, since a small nudge at the upper border can
+        # round back to the border in single precision.
+        ix = np.floor(x / self.Lx * self.Nx).astype(int).clip(max=self.Nx - 1)
+        iy = np.floor(y / self.Ly * self.Ny).astype(int).clip(max=self.Ny - 1)
         return np.asarray([ix, iy])
 
     # Overloaded so that the (array-valued) well lookups of `ResSim` type-check

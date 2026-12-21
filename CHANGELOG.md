@@ -18,6 +18,11 @@ are tagged (no pre-release tags): an unreleased snapshot is pinned by commit has
 
 ## [Unreleased]
 
+### Fixed
+
+- `xy2sub` maps single-precision coordinates on the upper grid edges to the
+  last cells, avoiding out-of-bounds indices.
+
 ## [0.3.3] -- 2026-12-03
 
 The tangent linear model, `tlm.tlm`, is back; `tapes` share a linearization between sweeps.
