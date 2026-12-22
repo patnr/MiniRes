@@ -27,7 +27,7 @@ import numpy.typing as npt
 class Grid2D:
     """Defines a 2D rectangular grid.
 
-    Example (2 x-nodes, 5 y-nodes):
+    Example (3 x-nodes, 5 y-nodes):
     >>> grid = Grid2D(Lx=6, Ly=10, Nx=3, Ny=5)
 
     The nodes are centered in the cells:
@@ -41,6 +41,13 @@ class Grid2D:
     `hx`/2 and `hy`/2 (i.e. you will miss either boundary at 0 or `Lx` or `Ly`).
 
     Test of round-trip capability of grid mapping computations:
+    >>> grid.xy2sub([1, 3, 5], 9)
+    array([[0, 1, 2],
+           [4, 4, 4]])
+    >>> grid.sub2xy(1, [0, 4])
+    array([[3., 3.],
+           [1., 9.]])
+
     >>> ij = (0, 4)
     >>> grid.xy2sub(X[ij], Y[ij]) == ij
     array([ True,  True])
@@ -123,8 +130,7 @@ class Grid2D:
             This was tried and rejected (not worth it), ref "Missing features"
             section of docs.
         """
-        x = np.asarray(x)
-        y = np.asarray(y)
+        x, y = np.broadcast_arrays(x, y)
         # Don't silence errors! Validation is useful in optimisation (e.g.)
         assert np.all(x <= self.Lx)
         assert np.all(y <= self.Ly)
@@ -152,7 +158,7 @@ class Grid2D:
         """Inverse of `self.xy2sub`."""
         x = (np.asarray(ix) + 0.5) * self.hx
         y = (np.asarray(iy) + 0.5) * self.hy
-        return np.asarray([x, y])
+        return np.asarray(np.broadcast_arrays(x, y))
 
     def ind2xy(self, ind: int | np.intp | np.ndarray) -> np.ndarray:
         """Inverse of `self.xy2ind`."""
