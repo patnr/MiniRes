@@ -29,23 +29,3 @@ Please let me know (or make a PR) if you use this in your work,
 and I will add it to this list.
 
 - [History matching tutorial](https://github.com/patnr/HistoryMatching)
-
-## Contributions
-
-To also get the examples and tests, clone instead, and install with [uv](https://docs.astral.sh/uv/), in editable mode:
-
-```sh
-git clone https://github.com/patnr/MiniRes.git
-cd MiniRes
-uv sync  # or: pip install -e .
-uv run pytest
-uv run ruff check
-```
-
-### AI
-
-AI (in particular Claude Code) has already played a major role in developing
-the recent features here, so AI-generated contributions are welcome.
-But there is a strong focus on minimising *slop*, meaning that the changes should be
-as small as the job allows, and written in the style of what surrounds them.
-`CLAUDE.md` carries conventions and a good deal of what has already been tried and rejected.
