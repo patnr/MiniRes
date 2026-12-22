@@ -115,6 +115,8 @@ class Grid2D:
     def xy2sub(self, x: npt.ArrayLike, y: npt.ArrayLike) -> np.ndarray:
         """Convert physical coordinate tuple to `(ix, iy)`, ix ∈ {0, ..., Nx-1}.
 
+        Coordinates must lie in `[0, Lx]` and `[0, Ly]`, respectively.
+
         .. warning:: `xy2sub` and `xy2ind` *round* to nearest cell center.
 
             I.e. they are not injective.
@@ -126,8 +128,8 @@ class Grid2D:
         x = np.asarray(x)
         y = np.asarray(y)
         # Don't silence errors! Validation is useful in optimisation (e.g.)
-        assert np.all(x <= self.Lx)
-        assert np.all(y <= self.Ly)
+        assert np.all((0 <= x) & (x <= self.Lx))
+        assert np.all((0 <= y) & (y <= self.Ly))
         # Set upper border values to slightly interior.
         # NB: the nudge is *relative*, `Lx` being of whatever magnitude the
         # units imply (ref `minires.ResSim.cdarcy`).

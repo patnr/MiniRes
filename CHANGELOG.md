@@ -18,6 +18,11 @@ are tagged (no pre-release tags): an unreleased snapshot is pinned by commit has
 
 ## [Unreleased]
 
+### Fixed
+
+- `xy2sub` (hence `peaceman_WI` and `aquifer_WI`) rejects negative coordinates,
+  which used to index the opposite edge of the grid.
+
 ## [0.3.3] -- 2026-12-03
 
 The tangent linear model, `tlm.tlm`, is back; `tapes` share a linearization between sweeps.
