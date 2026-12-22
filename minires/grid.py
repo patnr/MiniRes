@@ -27,7 +27,7 @@ import numpy.typing as npt
 class Grid2D:
     """Defines a 2D rectangular grid.
 
-    Example (2 x-nodes, 5 y-nodes):
+    Example (3 x-nodes, 5 y-nodes):
     >>> grid = Grid2D(Lx=6, Ly=10, Nx=3, Ny=5)
 
     The nodes are centered in the cells:
