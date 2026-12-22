@@ -180,3 +180,19 @@ def test_plots_mask_the_inactive_cells():
     # The style dicts still work, `levels` as an array included
     model.plt_field(ax2, SS[-1], "oil", cellwise=True, finalize=False)
     plt.close(fig)
+
+
+def test_cellwise_custom_colormap():
+    import matplotlib.pyplot as plt
+
+    model = ResSim(Nx=3, Ny=3)
+    cmap = plt.get_cmap("viridis").with_extremes(over="red", bad="gray")
+    fig, ax = plt.subplots()
+    try:
+        mesh = model.plt_field(
+            ax, np.arange(9), cmap=cmap, levels=[1, 4, 7], cellwise=True, finalize=False
+        )
+        np.testing.assert_allclose(ax.get_facecolor(), cmap.get_bad())
+        np.testing.assert_allclose(mesh.to_rgba(8), cmap.get_over())
+    finally:
+        plt.close(fig)
