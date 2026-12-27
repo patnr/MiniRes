@@ -2,6 +2,7 @@
 
 import warnings
 from dataclasses import dataclass
+from inspect import signature
 from typing import Any, Callable
 
 import numpy as np
@@ -14,6 +15,10 @@ from minires.grid import Fluxes, Grid2D
 from minires.plotting import Plot2D
 from minires.fluids import Fluid
 from minires.wells import Wells
+
+
+# SciPy 1.12 renamed the relative tolerance of cg from tol to rtol.
+_CG_TOL = {"rtol" if "rtol" in signature(cg).parameters else "tol": 1e-10}
 
 
 @dataclass(repr=False)
@@ -606,7 +611,7 @@ class ResSim(AlignedRepr, Grid2D, Plot2D):
             if LU is not None and LU.shape == A.shape:
                 LinOp: Any = LinearOperator  # (ty cannot see its factory `__new__`)
                 M = LinOp(A.shape, matvec=LU.solve, dtype=A.dtype)
-                P, info = cg(A, q, x0=P0, M=M, rtol=1e-10, maxiter=30)
+                P, info = cg(A, q, x0=P0, M=M, atol=0.0, maxiter=30, **_CG_TOL)
                 if info == 0:
                     return P
         # Direct solve: first call, non-convergence, or `not cached_precond`.
