@@ -22,6 +22,8 @@ are tagged (no pre-release tags): an unreleased snapshot is pinned by commit has
 
 - `xy2sub` (hence `peaceman_WI` and `aquifer_WI`) rejects negative coordinates,
   which used to index the opposite edge of the grid.
+- Require `scipy>=1.12`: the cached pressure solve passes `cg` its `rtol`,
+  which SciPy 1.11 called `tol`.
 
 ## [0.3.3] -- 2026-12-03
 

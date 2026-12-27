@@ -784,7 +784,7 @@ wasm = [
 [package.metadata]
 requires-dist = [
     { name = "matplotlib", specifier = ">=3.8,<4" },
-    { name = "scipy", specifier = "~=1.10" },
+    { name = "scipy", specifier = ">=1.12,<2" },
     { name = "struct-tools", specifier = ">=0.3" },
     { name = "tqdm", specifier = "~=4.65" },
 ]
