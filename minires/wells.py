@@ -622,9 +622,11 @@ def well_path(model: "ResSim", vertices: Any, rw: float, skin: float = 0.0) -> t
       `Wells.xy`. Several completions act as a single well simply by
       being several wells: `minires.ResSim.assemble_wells` superimposes them.
     - `WI`: their well indices, i.e. a value for `Wells.WI`. Each is
-      `peaceman_WI` for its cell, scaled by the fraction of
-      that cell which the path actually traverses (so a cell merely clipped
-      by the path contributes proportionally less).
+      `peaceman_WI` for its cell, scaled by the length of path within it
+      relative to the cell size $\\sqrt{h_x h_y}$, i.e. by the rock it contacts:
+      a cell merely clipped by the path contributes proportionally less,
+      a diagonal crossing of a square cell $\\sqrt 2$. An axis-aligned full
+      crossing scores exactly 1 on square cells, and $\\sqrt{h_x/h_y}$ along x otherwise.
     - `alloc`: `WI / WI.sum()`, for apportioning the rate among its completions:
       `rates = rate * alloc[:, None]` (the rate signed as usual).
       This is the standard (static) allocation -- proportional to the well index,
@@ -676,7 +678,7 @@ def well_path(model: "ResSim", vertices: Any, rw: float, skin: float = 0.0) -> t
     xy = model.sub2xy(*subs.T).T
     # Scale each WI by how much of its cell the path traverses, relative
     # to the cell size -- so an axis-aligned full crossing scores exactly 1
-    # (and a diagonal one √2, it contacting that much more rock).
+    # on square cells (and a diagonal one √2, it contacting that much more rock).
     frac = np.array(list(lengths.values())) / np.sqrt(model.h2)
     WI = frac * peaceman_WI(model, xy, rw, skin)
     return xy, WI, WI / WI.sum()
